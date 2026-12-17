@@ -276,7 +276,6 @@ tr.off td:not(.keep){opacity:.45}
 .lang-zh .tl-desc{font-family:var(--f-serif-zh)}
 .m-foot{padding-block:22px 26px;text-align:center;font-family:var(--f-caps);font-size:10px;letter-spacing:.24em;color:var(--c-foot,var(--m-muted));display:grid;gap:8px;justify-items:center}
 .m-foot .hr{width:min(420px,70%);height:1px;background:linear-gradient(90deg,transparent,var(--m-line),transparent);margin-bottom:6px}
-.m-foot #mHint{font-family:var(--f-body);letter-spacing:.08em;opacity:.6}
 .m-empty{padding:80px 20px;text-align:center;color:var(--c-foot,var(--m-muted));display:grid;justify-items:center;gap:10px}
 .m-empty strong{font-family:var(--f-caps);font-weight:500;letter-spacing:.2em;font-size:20px;color:var(--c-head,var(--m-fg))}
 .hold-ring{position:fixed;inset:0;pointer-events:none;z-index:60;display:grid;place-items:center}
@@ -384,14 +383,14 @@ tr.off td:not(.keep){opacity:.45}
       <button type="button" data-lang="en"><span>EN</span></button>
       <button type="button" data-lang="zh"><span>中文</span></button>
     </div>
-    <div class="m-title" id="mTitle" title="長押しで管理画面へ">
+    <div class="m-title" id="mTitle">
       <div class="script" id="mEyebrow">Menu</div>
       <div class="flank"><span class="orn"></span><h1 id="mStore">&nbsp;</h1><span class="orn r"></span></div>
     </div>
   </header>
   <nav class="m-tabs gutter" id="mTabs"></nav>
   <main class="m-body gutter" id="mBody"></main>
-  <footer class="m-foot gutter"><span class="hr"></span><span id="mTax"></span><span id="mHint">店名を長押しすると管理画面に戻ります</span></footer>
+  <footer class="m-foot gutter"><span class="hr"></span><span id="mTax"></span></footer>
 </section>
 
 <div id="overlay"></div>
@@ -413,9 +412,9 @@ let CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
 function setCats(list){ CATS = list; CAT = Object.fromEntries(CATS.map(c => [c.id, c])); }
 const catOf = id => CAT[id] || {id, ja:"その他", en:"Others", zh:"其他", style:"other"};
 const T = {
-  ja:{book:"メニューブック", tour:"ツアー", list:"ドリンクリスト", lines:"メニュー一覧", price:"価格", openAll:"すべて開く", closeAll:"すべて閉じる", category:"カテゴリー", all:"すべて", bottle:"ボトル", glass:"グラス", tax:"表示価格は税込です。", close:"閉じる", empty:"ただいまメニューを準備中です", emptySub:"スタッフにお声がけください。", vintage:"ヴィンテージ", hint:"店名を長押しすると管理画面に戻ります"},
-  en:{book:"Menu Book", tour:"Tour", list:"Wine & Spirits", lines:"Menu List", price:"Price", openAll:"Expand All", closeAll:"Collapse All", category:"Category", all:"All", bottle:"Bottle", glass:"Glass", tax:"All prices include tax.", close:"Close", empty:"Our list is being updated", emptySub:"Please ask our staff for today's selection.", vintage:"Vintage", hint:"Press and hold the store name for staff mode"},
-  zh:{book:"菜单册", tour:"游览", list:"酒单", lines:"菜单一览", price:"价格", openAll:"全部展开", closeAll:"全部收起", category:"类别", all:"全部", bottle:"整瓶", glass:"单杯", tax:"价格均已含税。", close:"关闭", empty:"酒单更新中", emptySub:"请向服务人员咨询。", vintage:"年份", hint:"长按店名进入管理画面"},
+  ja:{book:"メニューブック", tour:"ツアー", list:"ドリンクリスト", lines:"メニュー一覧", price:"価格", openAll:"すべて開く", closeAll:"すべて閉じる", category:"カテゴリー", all:"すべて", bottle:"ボトル", glass:"グラス", tax:"表示価格は税込です。", close:"閉じる", empty:"ただいまメニューを準備中です", emptySub:"スタッフにお声がけください。", vintage:"ヴィンテージ"},
+  en:{book:"Menu Book", tour:"Tour", list:"Wine & Spirits", lines:"Menu List", price:"Price", openAll:"Expand All", closeAll:"Collapse All", category:"Category", all:"All", bottle:"Bottle", glass:"Glass", tax:"All prices include tax.", close:"Close", empty:"Our list is being updated", emptySub:"Please ask our staff for today's selection.", vintage:"Vintage"},
+  zh:{book:"菜单册", tour:"游览", list:"酒单", lines:"菜单一览", price:"价格", openAll:"全部展开", closeAll:"全部收起", category:"类别", all:"全部", bottle:"整瓶", glass:"单杯", tax:"价格均已含税。", close:"关闭", empty:"酒单更新中", emptySub:"请向服务人员咨询。", vintage:"年份"},
 };
 const SHEET_LANG = {all:"全言語共通", ja:"日本語版", en:"英語版", zh:"中国語版"};
 // Image pages come in "books": the original menu book, and the tour pages. Old pages have no `book` and belong to the menu book.
@@ -664,7 +663,7 @@ const TEXT_SLOTS = [
   {k:"price",   name:"価格", def:"#c9a96b"},
   {k:"plabel",  name:"価格の横の「グラス」「ボトル」", def:"#8b938d"},
   {k:"desc",    name:"説明文（商品を押した時の画面）", def:"#ece4d4"},
-  {k:"foot",    name:"画面下の案内文", def:"#8b938d"},
+  {k:"foot",    name:"メニュー準備中の案内文", def:"#8b938d"},
 ];
 function textVars(st){
   const tc = (st && st.text) || {}, out = {};
@@ -686,7 +685,6 @@ function renderMenu(){
   setVars(document.documentElement, textVars(st));
   $("#mStore").textContent = st ? st.name : (S.loaded ? "Wine List" : " ");
   $("#mTax").textContent = "";
-  $("#mHint").textContent = t.hint;
   const items = st ? S.items.filter(it => it.active !== false && (it.stores || []).includes(st.id)) : [];
   const books = {book: st ? menuSheets(st.id, L, "book") : [], tour: st ? menuSheets(st.id, L, "tour") : []};
   const lines = st ? S.lines.filter(ln => ln.active !== false && (ln.stores || []).includes(st.id) && lineName(ln, L)) : [];
@@ -1420,7 +1418,7 @@ function tcPreview(){
       <span class="t-name">Dom Pérignon</span><span class="t-loc">ドン ペリニヨン</span><span class="t-sub">Chardonnay · 2013</span><span class="t-reg">Champagne, France</span>
       <span class="t-pr"><span><small>${t.glass}</small>¥4,500</span><span><small>${t.bottle}</small>¥48,000</span></span></span></div>
     <p class="d-desc" style="margin:18px 0 0;font-size:13px;line-height:1.8">（説明文の見本）熟した洋梨やブリオッシュの香り。きめ細かな泡と長い余韻が続きます。</p>
-    <div class="m-foot" style="padding:12px 0 0"><span>店名を長押しすると管理画面に戻ります</span></div>`;
+    <div class="m-foot" style="padding:12px 0 0"><span>${t.emptySub}</span></div>`;
   document.querySelectorAll("[data-tcst]").forEach(h => { h.textContent = okHex(TC.draft[h.dataset.tcst]) ? "変更あり" : "標準の色"; });
 }
 async function saveTextColors(ids){
@@ -1571,15 +1569,6 @@ $("#q").addEventListener("input", e => { S.q = e.target.value; renderAdmin(); })
 $("#fCat").addEventListener("change", e => { S.fCat = e.target.value; renderAdmin(); });
 $("#fState").addEventListener("change", e => { S.fState = e.target.value; renderAdmin(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#overlay").innerHTML) closeOverlay(); });
-
-/* long-press the store name (1.5s) to go back to staff mode, so guests don't land there by accident */
-let holdT = null;
-const startHold = e => { clearHold(); holdT = setTimeout(() => { holdT = null; go("admin"); }, 1500); };
-const clearHold = () => { if (holdT){ clearTimeout(holdT); holdT = null; } };
-const title = $("#mTitle");
-title.addEventListener("pointerdown", startHold);
-["pointerup","pointerleave","pointercancel"].forEach(ev => title.addEventListener(ev, clearHold));
-title.addEventListener("contextmenu", e => e.preventDefault());
 
 /* keep the iPad screen on while the menu is shown */
 let lock = null;
