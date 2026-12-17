@@ -156,6 +156,10 @@ tr.off td:not(.keep){opacity:.45}
 .tc-tabs .langs button{padding:4px 8px;min-width:0;font-size:11px}
 .btn.armed{background:var(--accent);color:var(--accent-fg)}
 .st-row input{flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 10px}
+.st-row select{flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 10px}
+.cp-box{gap:8px;border-top:1px solid var(--line);padding-top:14px}
+.cp-box .checks label{white-space:nowrap}
+.cp-box .checks input{width:auto;flex:none;margin:0}
 .linkbox{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);word-break:break-all}
 
 /* ---------- CUSTOMER MENU ---------- */
@@ -502,7 +506,8 @@ async function deleteSheet(id){
   S.sheets = S.sheets.filter(x => x.id !== id); render();
   if (S.live){
     await API.del("sheets", id);
-    if (sh && sh.photoId){ try{ await API.req("DELETE", "admin/image/" + sh.photoId); }catch(e){} }
+    // a copied store shares the image file with the original page, so keep the file while another page still uses it
+    if (sh && sh.photoId && !S.sheets.some(x => x.photoId === sh.photoId)){ try{ await API.req("DELETE", "admin/image/" + sh.photoId); }catch(e){} }
   }
 }
 async function saveStore(st){
@@ -1270,6 +1275,7 @@ async function openStores(){
       <span class="hint">${KEYS.has(s.id) ? "店舗責任者用パスワード：設定済み。責任者はこのパスワードでこの店舗だけを編集できます。" : "店舗責任者用パスワード：未設定"}</span>
       <div class="bg-row"><span class="hint">お客様画面の背景色</span>${BG_PRESETS.map(p => `<button type="button" class="sw${(okHex(s.bg) ? s.bg.toLowerCase() : DEFAULT_BG) === p.hex ? " on" : ""}" style="background:${p.hex}" data-stbg="${esc(s.id)}" data-hex="${p.hex}" title="${p.name}" aria-label="${p.name}"></button>`).join("")}<label class="sw-custom" title="自由に色を選ぶ"><input type="color" value="${okHex(s.bg) ? s.bg : DEFAULT_BG}" data-stbgc="${esc(s.id)}" aria-label="背景色を自由に選ぶ">自由に選ぶ</label></div>
       <div class="bg-row"><span class="hint">お客様画面の文字色</span><button type="button" class="btn" data-sttext="${esc(s.id)}">文字の色を変える</button><span class="hint">${s.text && Object.keys(s.text).length ? "変更あり" : "標準の色"}</span></div></div>`).join("") || '<span class="hint">まだ店舗がありません。</span>'}</div>
+    ${S.stores.length > 1 ? copyBoxHTML() : ""}
     <div class="field"><label for="stNew">新しい店舗</label><div class="st-row"><input id="stNew" placeholder="例: 銀座店"><button type="button" class="btn primary" id="stAdd">追加</button></div></div>
     <span class="msg err" id="stErr"></span>
   </div></aside>`;
@@ -1280,6 +1286,104 @@ async function openStores(){
   };
   $("#stAdd").addEventListener("click", add);
   $("#stNew").addEventListener("keydown", e => { if (e.key === "Enter") add(); });
+  if ($("#cpRun")) wireCopyBox();
+}
+
+/* ----- copy one store's content to another store (master only) ----- */
+const CP_PARTS = [
+  {k:"items", label:"写真つき商品", kind:"items", pick: d => true},
+  {k:"lines", label:"メニュー一覧（文字だけ）", kind:"lines", pick: d => true},
+  {k:"book", label:"メニューブックの画像", kind:"sheets", pick: d => bookOf(d) === "book"},
+  {k:"tour", label:"ツアーの画像", kind:"sheets", pick: d => bookOf(d) === "tour"},
+];
+const CP_PREFIX = {items:"w", lines:"l", sheets:"m"};
+const inStore = (d, id) => (d.stores || []).includes(id);
+function copyBoxHTML(){
+  const opts = sel => S.stores.map(s => `<option value="${esc(s.id)}"${s.id === sel ? " selected" : ""}>${esc(s.name)}</option>`).join("");
+  return `<div class="field cp-box"><span class="flabel">店舗の内容を別の店舗にコピー</span>
+    <span class="hint">コピー元の店舗の商品や画像を、コピー先の店舗に同じ内容で追加します。追加した分はコピー先の店舗だけのものになるので、コピー先の店舗責任者も編集できます。コピー元の店舗の内容は変わりません。</span>
+    <div class="st-row"><select id="cpFrom" aria-label="コピー元の店舗">${opts(S.stores[0].id)}</select><span aria-hidden="true">→</span><select id="cpTo" aria-label="コピー先の店舗">${opts(S.stores[1].id)}</select></div>
+    <div class="checks">${CP_PARTS.map(p => `<label><input type="checkbox" name="cpPart" value="${p.k}" checked>${p.label}</label>`).join("")}<label><input type="checkbox" id="cpLook">背景色と文字色</label></div>
+    <span class="hint" id="cpInfo"></span>
+    <div class="st-row"><button type="button" class="btn primary" id="cpRun">コピーする</button></div>
+    <span class="msg" id="cpMsg"></span></div>`;
+}
+function copyOptions(){
+  return {from: $("#cpFrom").value, to: $("#cpTo").value,
+    parts: new Set([...document.querySelectorAll('input[name="cpPart"]:checked')].map(c => c.value)), look: $("#cpLook").checked};
+}
+// Works out what to save. Content shared by both stores is split: the original drops the copy-to store,
+// and the copy-to store gets its own copy, so its manager can edit it without touching the other store.
+function copyPlan(o){
+  const docs = [], count = {}, have = {};
+  let split = 0;
+  const now = new Date().toISOString();
+  for (const p of CP_PARTS){
+    count[p.k] = 0; have[p.k] = 0;
+    if (!o.parts.has(p.k)) continue;
+    const list = S[p.kind].filter(p.pick);
+    have[p.k] = list.filter(d => inStore(d, o.to) && !inStore(d, o.from)).length;
+    for (const d of list.filter(d => inStore(d, o.from))){
+      if (inStore(d, o.to)){ docs.push({kind: p.kind, data: {...d, stores: d.stores.filter(s => s !== o.to)}}); split++; }
+      const c = JSON.parse(JSON.stringify(d));
+      delete c.sample;
+      c.id = rid(CP_PREFIX[p.kind]); c.stores = [o.to]; c.updatedAt = now;
+      docs.push({kind: p.kind, data: c});
+      count[p.k]++;
+    }
+  }
+  if (o.look){
+    const a = S.stores.find(s => s.id === o.from), b = S.stores.find(s => s.id === o.to);
+    if (a && b){
+      const nb = {...b}; delete nb.bg; delete nb.text;
+      if (a.bg) nb.bg = a.bg;
+      if (a.text) nb.text = JSON.parse(JSON.stringify(a.text));
+      docs.push({kind: "stores", data: nb});
+    }
+  }
+  return {docs, count, have, split};
+}
+function copyInfo(){
+  const o = copyOptions(), run = $("#cpRun");
+  run.classList.remove("armed"); run.textContent = "コピーする";
+  $("#cpMsg").textContent = "";
+  if (o.from === o.to){ $("#cpInfo").textContent = "コピー元とコピー先に別の店舗を選んでください。"; run.disabled = true; return; }
+  const pl = copyPlan(o);
+  const what = CP_PARTS.filter(p => o.parts.has(p.k)).map(p => `${p.label} ${pl.count[p.k]}件`);
+  if (o.look) what.push("背景色と文字色");
+  const dup = CP_PARTS.filter(p => pl.have[p.k]).map(p => `${p.label} ${pl.have[p.k]}件`);
+  $("#cpInfo").textContent = (what.length ? "コピーするもの：" + what.join("、") + "。" : "コピーするものを選んでください。")
+    + (dup.length ? " コピー先にはすでに " + dup.join("、") + " があります。同じものが重なる場合は、コピー後に不要な方を削除してください。" : "")
+    + (pl.split ? ` 2店舗で共通だった${pl.split}件は、コピー先の分を切り離して別々にします。` : "");
+  run.disabled = !pl.docs.length;
+}
+function wireCopyBox(){
+  ["#cpFrom", "#cpTo", "#cpLook"].forEach(s => $(s).addEventListener("change", copyInfo));
+  document.querySelectorAll('input[name="cpPart"]').forEach(c => c.addEventListener("change", copyInfo));
+  $("#cpRun").addEventListener("click", async e => {
+    const btn = e.currentTarget, o = copyOptions();
+    if (!isMaster() || o.from === o.to) return;
+    const name = id => (S.stores.find(s => s.id === id) || {}).name || "";
+    if (!btn.classList.contains("armed")){ btn.classList.add("armed"); btn.textContent = `もう一度押すと「${name(o.from)}」→「${name(o.to)}」にコピー`; return; }
+    btn.disabled = true; btn.textContent = "コピーしています…";
+    try{ await copyStore(o); await openStores(); $("#cpMsg").textContent = `「${name(o.to)}」にコピーしました。`; }
+    catch(err){ btn.disabled = false; btn.classList.remove("armed"); btn.textContent = "コピーする"; $("#cpMsg").textContent = "コピーできませんでした（" + (err.code || "エラー") + "）。"; }
+  });
+  copyInfo();
+}
+async function copyStore(o){
+  const pl = copyPlan(o);
+  if (!pl.docs.length) return;
+  if (S.live){
+    try{ await API.req("POST", "admin/bulk", {docs: pl.docs.map(d => ({kind: d.kind, id: d.data.id, data: d.data}))}); }
+    catch(e){ await load(); throw e; }
+  }
+  for (const {kind, data} of pl.docs){
+    const i = S[kind].findIndex(x => x.id === data.id);
+    if (i >= 0) S[kind][i] = data; else S[kind].push(data);
+  }
+  S.items.sort(sortItems); S.lines.sort(sortItems); S.sheets.sort((a,b) => (a.order ?? 0) - (b.order ?? 0));
+  render();
 }
 
 /* ----- text colour editor ----- */
