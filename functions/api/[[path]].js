@@ -8,6 +8,7 @@
 //   DELETE /api/admin/image/:id
 //   GET /api/admin/usage
 //   Master only: GET /api/admin/storekeys, PUT|DELETE /api/admin/storekey/:storeId  {password}
+//   Master only: POST /api/admin/bulk  {docs: [{kind, id, data}]}  -> saves many docs at once (store copy)
 // Store managers may only change items / sheets / lines that belong to their own store alone.
 // `lines` are text-only menu entries (no photo): name, price, optional description.
 
@@ -177,6 +178,31 @@ export async function onRequest(ctx) {
             .bind(storeId, h, Date.now()).run();
           return json({ ok: true });
         }
+      }
+
+      // master only: save many docs in one request (used by "copy a store's content to another store")
+      if (parts[1] === "bulk" && method === "POST") {
+        if (!master) return json({ error: "forbidden" }, 403);
+        const body = await request.json();
+        const docs = body && Array.isArray(body.docs) ? body.docs : null;
+        if (!docs || !docs.length) return json({ error: "bad_body" }, 400);
+        if (docs.length > 3000) return json({ error: "too_many" }, 413);
+        const now = Date.now();
+        const stmts = [];
+        for (const d of docs) {
+          if (!d || !KINDS.has(d.kind) || !d.id || !d.data || typeof d.data !== "object" || Array.isArray(d.data)) return json({ error: "bad_body" }, 400);
+          const data = { ...d.data };
+          delete data.id;
+          const text = JSON.stringify(data);
+          if (text.length > 500_000) return json({ error: "too_large" }, 413);
+          stmts.push(
+            db.prepare("INSERT INTO docs (kind, id, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(kind, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+              .bind(d.kind, String(d.id), text, now)
+          );
+        }
+        for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+        await bump(db).run();
+        return json({ ok: true, saved: stmts.length });
       }
 
       if (parts[1] === "doc" && KINDS.has(parts[2]) && parts[3]) {
